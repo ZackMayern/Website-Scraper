@@ -6,9 +6,9 @@ public sealed class ScrapeWorker(
     IServiceScopeFactory scopeFactory,
     ILogger<ScrapeWorker> logger) : BackgroundService
 {
-    // Run the scraper every 1 minute and pause between page requests to avoid hammering the source site.
-    private static readonly TimeSpan ScrapeInterval = TimeSpan.FromMinutes(1);
-    private static readonly TimeSpan PageDelay = TimeSpan.FromSeconds(1);
+    // Run the scraper every 5 minutes and pause between page requests to avoid hammering the source site.
+    private static readonly TimeSpan ScrapeInterval = TimeSpan.FromMinutes(5);
+    private static readonly TimeSpan PageDelay = TimeSpan.FromSeconds(5);
 
     // Start an immediate scrape run and then repeat it on a fixed timer.
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
