@@ -14,19 +14,10 @@ builder.Services.AddControllers();
 builder.Services.AddEndpointsApiExplorer();
 builder.Services.AddSwaggerGen();
 builder.Services.AddHttpClient<ScraperService>();
-
-var configuredFrontendOrigins = builder.Configuration.GetSection("Cors:AllowedOrigins").Get<string[]>()
-    ?? [];
-var frontendOrigins = builder.Environment.IsDevelopment()
-    ? ["http://localhost:4200"]
-    : new[] { "https://website-scraper-ui.onrender.com" }
-        .Concat(configuredFrontendOrigins)
-        .Distinct(StringComparer.OrdinalIgnoreCase)
-        .ToArray();
-if (frontendOrigins.Length > 0)
+if (builder.Environment.IsDevelopment())
 {
-    builder.Services.AddCors(options => options.AddPolicy("Frontend", policy =>
-        policy.WithOrigins(frontendOrigins)
+    builder.Services.AddCors(options => options.AddPolicy("FrontendDevelopment", policy =>
+        policy.WithOrigins("http://localhost:4200")
             .WithMethods("GET")
             .AllowAnyHeader()));
 }
@@ -45,11 +36,7 @@ if (app.Environment.IsDevelopment())
 {
     app.UseSwagger();
     app.UseSwaggerUI();
-}
-
-if (frontendOrigins.Length > 0)
-{
-    app.UseCors("Frontend");
+    app.UseCors("FrontendDevelopment");
 }
 
 // Redirect HTTP traffic to HTTPS, map API controllers, and expose a lightweight health check.
