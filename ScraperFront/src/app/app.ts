@@ -1,6 +1,7 @@
 import { HttpClient } from '@angular/common/http';
 import { Component, OnInit, computed, signal } from '@angular/core';
 import { AgGridAngular } from 'ag-grid-angular';
+import { environment } from '../environments/environment';
 import {
   ClientSideRowModelModule,
   ColDef,
@@ -107,7 +108,7 @@ export class App implements OnInit {
     this.isLoading.set(true);
     this.errorMessage.set('');
 
-    this.http.get<ListingsResponse>('/api/games?page=1&pageSize=100')
+    this.http.get<ListingsResponse>(`${environment.apiUrl}/api/games?page=1&pageSize=100`)
       .pipe(finalize(() => this.isLoading.set(false)))
       .subscribe({
         next: (response) => {

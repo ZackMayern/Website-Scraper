@@ -26,6 +26,9 @@ jobs:
       contents: read
       packages: write
     uses: ZackMayern/ci-templates/.github/workflows/docker-ghcr.yml@45b5bedae300e02a4a388dfdbebd28f2123e8d0f # v1
+    with:
+      context: ScraperApi
+      dockerfile: Dockerfile
 
   deploy:
     needs: [image]

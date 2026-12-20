@@ -14,10 +14,14 @@ builder.Services.AddControllers();
 builder.Services.AddEndpointsApiExplorer();
 builder.Services.AddSwaggerGen();
 builder.Services.AddHttpClient<ScraperService>();
-if (builder.Environment.IsDevelopment())
+
+var frontendOrigins = builder.Environment.IsDevelopment()
+    ? new[] { "http://localhost:4200" }
+    : builder.Configuration.GetSection("Cors:AllowedOrigins").Get<string[]>() ?? Array.Empty<string>();
+if (frontendOrigins.Length > 0)
 {
-    builder.Services.AddCors(options => options.AddPolicy("FrontendDevelopment", policy =>
-        policy.WithOrigins("http://localhost:4200")
+    builder.Services.AddCors(options => options.AddPolicy("Frontend", policy =>
+        policy.WithOrigins(frontendOrigins)
             .WithMethods("GET")
             .AllowAnyHeader()));
 }
@@ -36,17 +40,20 @@ if (app.Environment.IsDevelopment())
 {
     app.UseSwagger();
     app.UseSwaggerUI();
-    app.UseCors("FrontendDevelopment");
+}
+
+if (frontendOrigins.Length > 0)
+{
+    app.UseCors("Frontend");
 }
 
 // Redirect HTTP traffic to HTTPS, map API controllers, and expose a lightweight health check.
 app.UseHttpsRedirection();
+app.MapControllers();
 app.MapGet("/health", () => new
 {
     status = "Healthy",
     utcTime = DateTime.UtcNow
 });
-app.Map("/api/{**path}", () => Results.NotFound());
-app.MapFallbackToFile("{*path:nonfile}", "index.html");
 
 app.Run();

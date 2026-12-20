@@ -12,7 +12,6 @@ FROM nginx:alpine AS final
 COPY --from=build /app/dist/ScraperFront/browser/ /usr/share/nginx/html/
 COPY nginx/default.conf.template /etc/nginx/templates/default.conf.template
 
-ENV API_UPSTREAM=http://127.0.0.1:8080 \
-    NGINX_ENVSUBST_FILTER="API_UPSTREAM|PORT" \
+ENV NGINX_ENVSUBST_FILTER="PORT" \
     PORT=8080
 EXPOSE 8080
