@@ -1,0 +1,31 @@
+name: scrape-schedule
+on:
+  schedule:
+    - cron: "0 */6 * * *" # UTC
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+  group: scrape-schedule
+  cancel-in-progress: false
+
+jobs:
+  trigger:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Trigger scrape
+        env:
+          URL: ${{ secrets.API_BASE_URL }}
+          KEY: ${{ secrets.SCRAPE_API_KEY }}
+        run: |
+          set -euo pipefail
+          test -n "$URL" || { echo "API_BASE_URL secret is required." >&2; exit 1; }
+          test -n "$KEY" || { echo "SCRAPE_API_KEY secret is required." >&2; exit 1; }
+          curl --fail --show-error --silent \
+            --connect-timeout 10 \
+            --max-time 60 \
+            --request POST \
+            --header "X-Api-Key: $KEY" \
+            "${URL%/}/internal/scrape"
