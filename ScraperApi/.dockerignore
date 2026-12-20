@@ -1,0 +1,6 @@
+appsettings.Development.json
+bin/
+obj/
+.vscode/
+*.suo
+*.user

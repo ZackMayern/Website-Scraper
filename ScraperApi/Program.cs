@@ -39,11 +39,8 @@ if (app.Environment.IsDevelopment())
     app.UseCors("FrontendDevelopment");
 }
 
-// Redirect HTTPS traffic, serve the frontend, map API routes, and expose a lightweight health check.
+// Redirect HTTP traffic to HTTPS, map API controllers, and expose a lightweight health check.
 app.UseHttpsRedirection();
-app.UseDefaultFiles();
-app.UseStaticFiles();
-app.MapControllers();
 app.MapGet("/health", () => new
 {
     status = "Healthy",
