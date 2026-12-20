@@ -15,9 +15,14 @@ builder.Services.AddEndpointsApiExplorer();
 builder.Services.AddSwaggerGen();
 builder.Services.AddHttpClient<ScraperService>();
 
+var configuredFrontendOrigins = builder.Configuration.GetSection("Cors:AllowedOrigins").Get<string[]>()
+    ?? [];
 var frontendOrigins = builder.Environment.IsDevelopment()
-    ? new[] { "http://localhost:4200" }
-    : builder.Configuration.GetSection("Cors:AllowedOrigins").Get<string[]>() ?? Array.Empty<string>();
+    ? ["http://localhost:4200"]
+    : new[] { "https://website-scraper-ui.onrender.com" }
+        .Concat(configuredFrontendOrigins)
+        .Distinct(StringComparer.OrdinalIgnoreCase)
+        .ToArray();
 if (frontendOrigins.Length > 0)
 {
     builder.Services.AddCors(options => options.AddPolicy("Frontend", policy =>
@@ -27,7 +32,7 @@ if (frontendOrigins.Length > 0)
 }
 
 builder.Services.AddSingleton<IMongoClient>(_ => new MongoClient(mongoConnectionString));
-builder.Services.AddSingleton<IMongoDatabase>(serviceProvider =>
+builder.Services.AddSingleton(serviceProvider =>
     serviceProvider.GetRequiredService<IMongoClient>().GetDatabase("scraper_db"));
 builder.Services.AddScoped<GameRepository>();
 builder.Services.AddHostedService<ScrapeWorker>();
