@@ -1,0 +1,15 @@
+# .NET build and test outputs
+bin/
+obj/
+*.dll
+*.pdb
+TestResults/
+*.trx
+*.coverage
+*.coveragexml
+
+# Local tooling and operating system files
+.vs/
+.idea/
+.DS_Store
+Thumbs.db

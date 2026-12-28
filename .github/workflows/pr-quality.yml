@@ -1,0 +1,194 @@
+# Required GitHub configuration:
+# Secret: SONAR_TOKEN
+# Variables: SONAR_ORGANIZATION, SONAR_PROJECT_KEY
+name: PR quality
+
+on:
+  pull_request:
+    branches: [main, develop]
+    types: [opened, synchronize, reopened, ready_for_review]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: pr-quality-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  quality:
+    name: Service checks
+    runs-on: ubuntu-latest
+    outputs:
+      backend: ${{ steps.changes.outputs.backend }}
+      frontend: ${{ steps.changes.outputs.frontend }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Detect changed service folders
+        id: changes
+        shell: bash
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          set -euo pipefail
+          changed_files="$(git diff --name-only "$BASE_SHA" "$HEAD_SHA")"
+          if grep -qE '^(ScraperApi|ScraperApi\.Tests)/' <<< "$changed_files"; then
+            echo "backend=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "backend=false" >> "$GITHUB_OUTPUT"
+          fi
+          if grep -q '^ScraperFront/' <<< "$changed_files"; then
+            echo "frontend=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "frontend=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Set up .NET
+        if: ${{ steps.changes.outputs.backend == 'true' }}
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 10.0.x
+          cache: true
+          cache-dependency-path: '**/*.csproj'
+
+      - name: Restore and test backend
+        if: ${{ steps.changes.outputs.backend == 'true' }}
+        run: |
+          dotnet restore ScraperApi.Tests/ScraperApi.Tests.csproj
+          dotnet test ScraperApi.Tests/ScraperApi.Tests.csproj --configuration Release --no-restore
+
+      - name: Create solution for ReSharper analysis
+        if: ${{ steps.changes.outputs.backend == 'true' }}
+        run: |
+          dotnet new sln --name ScraperChecks --format sln --force
+          dotnet sln ScraperChecks.sln add \
+            ScraperApi/ScraperApi.csproj \
+            ScraperApi.Tests/ScraperApi.Tests.csproj
+
+      - name: Inspect backend with ReSharper
+        if: ${{ steps.changes.outputs.backend == 'true' }}
+        id: resharper
+        uses: JetBrains/ReSharper-InspectCode@v2026.3.0
+        with:
+          solution: ./ScraperChecks.sln
+          format: Sarif
+          output: resharper.sarif
+          upload-sarif: false
+          sEverity: WARNING
+          dotnet-version: 10.x
+
+      - name: Fail on ReSharper warnings or errors
+        if: ${{ steps.changes.outputs.backend == 'true' }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          issue_count="$(jq '[.runs[].results[]?] | length' resharper.sarif)"
+          if (( issue_count > 0 )); then
+            echo "ReSharper reported $issue_count warning(s) or error(s):"
+            jq -r '.runs[].results[]? | "- \(.level // "warning"): \(.message.text // "Inspection issue")"' resharper.sarif
+            exit 1
+          fi
+          echo "ReSharper found no warnings or errors."
+
+      - name: Set up Node.js
+        if: ${{ steps.changes.outputs.frontend == 'true' }}
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: ScraperFront/package-lock.json
+
+      - name: Install dependencies and lint frontend
+        if: ${{ steps.changes.outputs.frontend == 'true' }}
+        working-directory: ScraperFront
+        run: |
+          npm ci
+          npm run lint
+
+  sonar:
+    name: SonarCloud analysis
+    needs: quality
+    if: ${{ needs.quality.outputs.backend == 'true' || needs.quality.outputs.frontend == 'true' }}
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Set up .NET
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 10.0.x
+
+      - name: Set up Java
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 21
+
+      - name: Install SonarScanner for .NET
+        run: dotnet tool install --global dotnet-sonarscanner
+
+      - name: Begin SonarCloud analysis
+        env:
+          SONAR_TOKEN: ${{ secrets.SONAR_TOKEN }}
+          SONAR_ORGANIZATION: ${{ vars.SONAR_ORGANIZATION }}
+          SONAR_PROJECT_KEY: ${{ vars.SONAR_PROJECT_KEY }}
+        run: |
+          set -euo pipefail
+          test -n "$SONAR_TOKEN" || { echo "SONAR_TOKEN secret is required." >&2; exit 1; }
+          test -n "$SONAR_ORGANIZATION" || { echo "Set the SONAR_ORGANIZATION repository variable." >&2; exit 1; }
+          test -n "$SONAR_PROJECT_KEY" || { echo "Set the SONAR_PROJECT_KEY repository variable." >&2; exit 1; }
+          dotnet new sln --name ScraperChecks --format sln --force
+          dotnet sln ScraperChecks.sln add \
+            ScraperApi/ScraperApi.csproj \
+            ScraperApi.Tests/ScraperApi.Tests.csproj
+          "$HOME/.dotnet/tools/dotnet-sonarscanner" begin \
+            /k:"$SONAR_PROJECT_KEY" \
+            /o:"$SONAR_ORGANIZATION" \
+            /d:sonar.token="$SONAR_TOKEN" \
+            /d:sonar.host.url="https://sonarcloud.io" \
+            /d:sonar.scanner.scanAll=true
+
+      - name: Build solution for SonarCloud analysis
+        run: |
+          dotnet restore ScraperChecks.sln
+          dotnet build ScraperChecks.sln --configuration Release --no-restore
+
+      - name: Complete SonarCloud analysis
+        env:
+          SONAR_TOKEN: ${{ secrets.SONAR_TOKEN }}
+        run: '"$HOME/.dotnet/tools/dotnet-sonarscanner" end /d:sonar.token="$SONAR_TOKEN"'
+
+  gate:
+    name: PR checks
+    needs: [quality, sonar]
+    if: always()
+    runs-on: ubuntu-latest
+    permissions: {}
+    steps:
+      - name: Require service checks and SonarCloud analysis
+        env:
+          QUALITY_RESULT: ${{ needs.quality.result }}
+          SONAR_RESULT: ${{ needs.sonar.result }}
+          BACKEND_CHANGED: ${{ needs.quality.outputs.backend }}
+          FRONTEND_CHANGED: ${{ needs.quality.outputs.frontend }}
+        run: |
+          set -euo pipefail
+          if [[ "$QUALITY_RESULT" != "success" ]]; then
+            echo "Service checks did not pass: $QUALITY_RESULT" >&2
+            exit 1
+          fi
+          if [[ "$BACKEND_CHANGED" == "true" || "$FRONTEND_CHANGED" == "true" ]]; then
+            if [[ "$SONAR_RESULT" != "success" ]]; then
+              echo "SonarCloud analysis did not pass: $SONAR_RESULT" >&2
+              exit 1
+            fi
+          fi
+          echo "All applicable pull request checks passed."

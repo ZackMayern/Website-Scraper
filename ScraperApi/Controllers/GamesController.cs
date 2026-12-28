@@ -5,7 +5,7 @@ namespace ScraperApi.Controllers;
 
 [ApiController]
 [Route("api/[controller]")]
-public sealed class GamesController(GameRepository gameRepository) : ControllerBase
+public sealed class GamesController(IGameRepository gameRepository) : ControllerBase
 {
     // Return a paged list of games with optional genre and price filters.
     [HttpGet]

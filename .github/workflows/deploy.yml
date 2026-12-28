@@ -1,0 +1,322 @@
+# Required GitHub configuration:
+# Secrets: RENDER_DEPLOY_HOOK_BACK, RENDER_DEPLOY_HOOK_FRONT
+# Variables: API_URL, BACK_HEALTH_URL, FRONT_URL
+name: deploy
+
+on:
+  workflow_dispatch:
+    inputs:
+      deploy_back:
+        description: Deploy the backend
+        required: false
+        type: boolean
+        default: true
+      deploy_front:
+        description: Deploy the frontend
+        required: false
+        type: boolean
+        default: true
+      image_tag:
+        description: Image tag (defaults to the short commit SHA)
+        required: false
+        type: string
+      run_tests:
+        description: Run backend and frontend tests
+        required: false
+        type: boolean
+        default: true
+
+permissions: {}
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: false
+
+env:
+  REGISTRY: ghcr.io
+  OWNER: ${{ github.repository_owner }}
+
+jobs:
+  # Build, test, and publish the .NET backend image.
+  build-back:
+    if: ${{ inputs.deploy_back }}
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+    outputs:
+      image: ${{ steps.meta.outputs.image }}
+      tag: ${{ steps.meta.outputs.tag }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up .NET
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 10.0.x
+          cache: true
+          cache-dependency-path: '**/*.csproj'
+
+      - name: Restore
+        shell: bash
+        run: |
+          set -euo pipefail
+          dotnet restore ScraperApi/ScraperApi.csproj
+          while IFS= read -r -d '' project; do
+            dotnet restore "$project"
+          done < <(find . -type f -name '*Tests.csproj' -print0)
+
+      - name: Build
+        shell: bash
+        run: |
+          set -euo pipefail
+          dotnet build ScraperApi/ScraperApi.csproj -c Release --no-restore
+          while IFS= read -r -d '' project; do
+            dotnet build "$project" -c Release --no-restore
+          done < <(find . -type f -name '*Tests.csproj' -print0)
+
+      - name: Run tests
+        if: ${{ inputs.run_tests }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          found=false
+          while IFS= read -r -d '' project; do
+            found=true
+            dotnet test "$project" -c Release --no-build
+          done < <(find . -type f -name '*Tests.csproj' -print0)
+          if [[ "$found" == false ]]; then
+            echo "No .NET test projects found; skipping tests."
+          fi
+
+      - name: Compute lowercase image name and tag
+        id: meta
+        shell: bash
+        env:
+          REQUESTED_TAG: ${{ inputs.image_tag }}
+        run: |
+          set -euo pipefail
+          owner="$(printf '%s' "$OWNER" | tr '[:upper:]' '[:lower:]')"
+          repo="$(printf '%s' "${GITHUB_REPOSITORY#*/}" | tr '[:upper:]' '[:lower:]')"
+          image="$REGISTRY/$owner/$repo-back"
+          tag="$REQUESTED_TAG"
+          if [[ -z "$tag" ]]; then
+            tag="$(git rev-parse --short "$GITHUB_SHA")"
+          fi
+          echo "OWNER=$owner" >> "$GITHUB_ENV"
+          echo "IMAGE=$image" >> "$GITHUB_ENV"
+          echo "TAG=$tag" >> "$GITHUB_ENV"
+          echo "image=$image" >> "$GITHUB_OUTPUT"
+          echo "tag=$tag" >> "$GITHUB_OUTPUT"
+
+      - name: Log in to GHCR
+        uses: docker/login-action@v3
+        with:
+          registry: ${{ env.REGISTRY }}
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v3
+
+      - name: Build and push backend image
+        uses: docker/build-push-action@v6
+        with:
+          context: ./ScraperApi
+          file: ./ScraperApi/Dockerfile
+          push: true
+          tags: |
+            ${{ steps.meta.outputs.image }}:${{ steps.meta.outputs.tag }}
+            ${{ steps.meta.outputs.image }}:latest
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+
+  # Build, test, and publish the Angular frontend image.
+  build-front:
+    if: ${{ inputs.deploy_front }}
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+    outputs:
+      image: ${{ steps.meta.outputs.image }}
+      tag: ${{ steps.meta.outputs.tag }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: ScraperFront/package-lock.json
+
+      - name: Install dependencies and build
+        working-directory: ScraperFront
+        run: |
+          npm ci
+          npm run build -- --configuration production
+
+      - name: Run tests
+        if: ${{ inputs.run_tests }}
+        working-directory: ScraperFront
+        shell: bash
+        run: |
+          set -euo pipefail
+          if node -e "process.exit(require('./package.json').scripts?.test ? 0 : 1)"; then
+            npm test -- --no-watch --browsers=ChromeHeadless
+          else
+            echo "No frontend test script found; skipping tests."
+          fi
+
+      - name: Compute lowercase image name and tag
+        id: meta
+        shell: bash
+        env:
+          REQUESTED_TAG: ${{ inputs.image_tag }}
+        run: |
+          set -euo pipefail
+          owner="$(printf '%s' "$OWNER" | tr '[:upper:]' '[:lower:]')"
+          repo="$(printf '%s' "${GITHUB_REPOSITORY#*/}" | tr '[:upper:]' '[:lower:]')"
+          image="$REGISTRY/$owner/$repo-front"
+          tag="$REQUESTED_TAG"
+          if [[ -z "$tag" ]]; then
+            tag="$(git rev-parse --short "$GITHUB_SHA")"
+          fi
+          echo "OWNER=$owner" >> "$GITHUB_ENV"
+          echo "IMAGE=$image" >> "$GITHUB_ENV"
+          echo "TAG=$tag" >> "$GITHUB_ENV"
+          echo "image=$image" >> "$GITHUB_OUTPUT"
+          echo "tag=$tag" >> "$GITHUB_OUTPUT"
+
+      - name: Log in to GHCR
+        uses: docker/login-action@v3
+        with:
+          registry: ${{ env.REGISTRY }}
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v3
+
+      - name: Build and push frontend image
+        uses: docker/build-push-action@v6
+        with:
+          context: ./ScraperFront
+          file: ./ScraperFront/Dockerfile
+          push: true
+          build-args: |
+            API_URL=${{ vars.API_URL }}
+          tags: |
+            ${{ steps.meta.outputs.image }}:${{ steps.meta.outputs.tag }}
+            ${{ steps.meta.outputs.image }}:latest
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+
+  # Trigger Render deploys for images built above and wait for their health checks.
+  deploy:
+    needs: [build-back, build-front]
+    if: ${{ always() && !failure() && !cancelled() && (inputs.deploy_back || inputs.deploy_front) }}
+    runs-on: ubuntu-latest
+    environment: production
+    permissions:
+      contents: read
+    steps:
+      - name: Deploy backend and verify health
+        id: deploy-back
+        if: ${{ inputs.deploy_back }}
+        shell: bash
+        env:
+          HOOK: ${{ secrets.RENDER_DEPLOY_HOOK_BACK }}
+          HEALTH_URL: ${{ vars.BACK_HEALTH_URL }}
+          IMAGE: ${{ needs.build-back.outputs.image }}
+          TAG: ${{ needs.build-back.outputs.tag }}
+        run: |
+          set -euo pipefail
+          echo "::add-mask::$HOOK"
+          test -n "$HOOK" || { echo "RENDER_DEPLOY_HOOK_BACK is required." >&2; exit 1; }
+          test -n "$HEALTH_URL" || { echo "BACK_HEALTH_URL is required." >&2; exit 1; }
+          curl -fsS --retry 3 -X POST --get --data-urlencode "imgURL=$IMAGE:$TAG" "$HOOK"
+
+          deadline=$((SECONDS + 300))
+          while (( SECONDS < deadline )); do
+            remaining=$((deadline - SECONDS))
+            timeout=$((remaining < 10 ? remaining : 10))
+            status="$(curl -sS -o /dev/null -w '%{http_code}' --max-time "$timeout" "$HEALTH_URL" || true)"
+            if [[ "$status" == "200" ]]; then
+              echo "Backend health check returned HTTP 200."
+              exit 0
+            fi
+            echo "Backend health check returned HTTP ${status:-no response}; retrying."
+            remaining=$((deadline - SECONDS))
+            sleep_for=$((remaining < 10 ? remaining : 10))
+            if (( sleep_for > 0 )); then
+              sleep "$sleep_for"
+            fi
+          done
+          echo "Backend did not return HTTP 200 within 5 minutes." >&2
+          exit 1
+
+      - name: Deploy frontend and verify health
+        id: deploy-front
+        if: ${{ inputs.deploy_front }}
+        shell: bash
+        env:
+          HOOK: ${{ secrets.RENDER_DEPLOY_HOOK_FRONT }}
+          HEALTH_URL: ${{ vars.FRONT_URL }}
+          IMAGE: ${{ needs.build-front.outputs.image }}
+          TAG: ${{ needs.build-front.outputs.tag }}
+        run: |
+          set -euo pipefail
+          echo "::add-mask::$HOOK"
+          test -n "$HOOK" || { echo "RENDER_DEPLOY_HOOK_FRONT is required." >&2; exit 1; }
+          test -n "$HEALTH_URL" || { echo "FRONT_URL is required." >&2; exit 1; }
+          curl -fsS --retry 3 -X POST --get --data-urlencode "imgURL=$IMAGE:$TAG" "$HOOK"
+
+          deadline=$((SECONDS + 300))
+          while (( SECONDS < deadline )); do
+            remaining=$((deadline - SECONDS))
+            timeout=$((remaining < 10 ? remaining : 10))
+            status="$(curl -sS -o /dev/null -w '%{http_code}' --max-time "$timeout" "$HEALTH_URL" || true)"
+            if [[ "$status" == "200" ]]; then
+              echo "Frontend health check returned HTTP 200."
+              exit 0
+            fi
+            echo "Frontend health check returned HTTP ${status:-no response}; retrying."
+            remaining=$((deadline - SECONDS))
+            sleep_for=$((remaining < 10 ? remaining : 10))
+            if (( sleep_for > 0 )); then
+              sleep "$sleep_for"
+            fi
+          done
+          echo "Frontend did not return HTTP 200 within 5 minutes." >&2
+          exit 1
+
+      - name: Write deployment summary
+        if: always()
+        shell: bash
+        env:
+          DEPLOY_BACK: ${{ inputs.deploy_back }}
+          DEPLOY_FRONT: ${{ inputs.deploy_front }}
+          BACK_IMAGE: ${{ needs.build-back.outputs.image }}
+          BACK_TAG: ${{ needs.build-back.outputs.tag }}
+          BACK_STATUS: ${{ steps.deploy-back.outcome }}
+          FRONT_IMAGE: ${{ needs.build-front.outputs.image }}
+          FRONT_TAG: ${{ needs.build-front.outputs.tag }}
+          FRONT_STATUS: ${{ steps.deploy-front.outcome }}
+        run: |
+          {
+            echo "## Deployment summary"
+            if [[ "$DEPLOY_BACK" == "true" ]]; then
+              echo "- Backend: \`${BACK_IMAGE}:${BACK_TAG}\` — ${BACK_STATUS:-not deployed}"
+            else
+              echo "- Backend: not selected"
+            fi
+            if [[ "$DEPLOY_FRONT" == "true" ]]; then
+              echo "- Frontend: \`${FRONT_IMAGE}:${FRONT_TAG}\` — ${FRONT_STATUS:-not deployed}"
+            else
+              echo "- Frontend: not selected"
+            fi
+          } >> "$GITHUB_STEP_SUMMARY"

@@ -3,7 +3,19 @@ using ScraperApi.Models;
 
 namespace ScraperApi.Repositories;
 
-public sealed class GameRepository
+public interface IGameRepository
+{
+    Task EnsureIndexesAsync(CancellationToken cancellationToken = default);
+    Task UpsertAsync(GameListing listing);
+    Task<(IReadOnlyList<GameListing> Items, long Total)> GetPagedAsync(
+        int page,
+        int pageSize,
+        string? genre,
+        decimal? maxPrice);
+    Task<GameListing?> GetBySourceIdAsync(int sourceId);
+}
+
+public sealed class GameRepository : IGameRepository
 {
     private readonly IMongoCollection<GameListing> _games;
 

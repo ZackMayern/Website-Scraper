@@ -25,7 +25,7 @@ if (builder.Environment.IsDevelopment())
 builder.Services.AddSingleton<IMongoClient>(_ => new MongoClient(mongoConnectionString));
 builder.Services.AddSingleton(serviceProvider =>
     serviceProvider.GetRequiredService<IMongoClient>().GetDatabase("scraper_db"));
-builder.Services.AddScoped<GameRepository>();
+builder.Services.AddScoped<IGameRepository, GameRepository>();
 builder.Services.AddHostedService<ScrapeWorker>();
 
 // Build the middleware pipeline.

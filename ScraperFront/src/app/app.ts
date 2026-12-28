@@ -1,5 +1,5 @@
 import { HttpClient } from '@angular/common/http';
-import { Component, OnInit, computed, signal } from '@angular/core';
+import { Component, OnInit, computed, inject, signal } from '@angular/core';
 import { AgGridAngular } from 'ag-grid-angular';
 import { environment } from '../environments/environment';
 import {
@@ -46,6 +46,7 @@ interface ListingsResponse {
   styleUrl: './app.scss'
 })
 export class App implements OnInit {
+  private readonly http = inject(HttpClient);
   protected readonly listings = signal<GameListing[]>([]);
   protected readonly totalListings = signal(0);
   protected readonly isLoading = signal(false);
@@ -97,8 +98,6 @@ export class App implements OnInit {
     filter: true,
     resizable: true
   };
-
-  constructor(private readonly http: HttpClient) {}
 
   ngOnInit(): void {
     this.loadListings();

@@ -30,7 +30,7 @@ public sealed class ScrapeWorker(
         // Create a dependency scope so scoped services are resolved correctly inside the background worker.
         await using var scope = scopeFactory.CreateAsyncScope();
         var scraperService = scope.ServiceProvider.GetRequiredService<ScraperService>();
-        var gameRepository = scope.ServiceProvider.GetRequiredService<GameRepository>();
+        var gameRepository = scope.ServiceProvider.GetRequiredService<IGameRepository>();
         var savedCount = 0;
 
         // Make sure the unique index exists before writing any scraped data.
