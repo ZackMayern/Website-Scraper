@@ -1,0 +1,71 @@
+# Required GitHub configuration:
+# Secret: SONAR_TOKEN
+# Variables: SONAR_ORGANIZATION, SONAR_PROJECT_KEY
+name: SonarQube Analysis
+
+on:
+  push:
+    branches: [develop]
+  workflow_dispatch:
+  workflow_call:
+    secrets:
+      SONAR_TOKEN:
+        required: true
+
+permissions:
+  contents: read
+
+jobs:
+  sonar:
+    name: SonarCloud analysis
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          fetch-depth: 0
+
+      - name: Set up .NET
+        uses: actions/setup-dotnet@67a3573c9a986a3f9c594539f4ab511d57bb3ce9 # v4
+        with:
+          dotnet-version: 10.0.x
+
+      - name: Set up Java
+        uses: actions/setup-java@cf277c60eb25467037889841efdb72551f06f6c3 # v4
+        with:
+          distribution: temurin
+          java-version: 21
+
+      - name: Install SonarScanner for .NET
+        run: dotnet tool install --global dotnet-sonarscanner
+
+      - name: Begin SonarCloud analysis
+        env:
+          SONAR_TOKEN: ${{ secrets.SONAR_TOKEN }}
+          SONAR_ORGANIZATION: ${{ vars.SONAR_ORGANIZATION }}
+          SONAR_PROJECT_KEY: ${{ vars.SONAR_PROJECT_KEY }}
+        run: |
+          set -euo pipefail
+          test -n "$SONAR_TOKEN" || { echo "SONAR_TOKEN secret is required." >&2; exit 1; }
+          test -n "$SONAR_ORGANIZATION" || { echo "Set the SONAR_ORGANIZATION repository variable." >&2; exit 1; }
+          test -n "$SONAR_PROJECT_KEY" || { echo "Set the SONAR_PROJECT_KEY repository variable." >&2; exit 1; }
+          dotnet new sln --name ScraperChecks --format sln --force
+          dotnet sln ScraperChecks.sln add \
+            ScraperApi/ScraperApi.csproj \
+            ScraperApi.Tests/ScraperApi.Tests.csproj
+          "$HOME/.dotnet/tools/dotnet-sonarscanner" begin \
+            /k:"$SONAR_PROJECT_KEY" \
+            /o:"$SONAR_ORGANIZATION" \
+            /d:sonar.token="$SONAR_TOKEN" \
+            /d:sonar.host.url="https://sonarcloud.io" \
+            /d:sonar.scanner.scanAll=true
+
+      - name: Build solution for SonarCloud analysis
+        run: |
+          dotnet restore ScraperChecks.sln
+          dotnet build ScraperChecks.sln --configuration Release --no-restore
+
+      - name: Complete SonarCloud analysis
+        env:
+          SONAR_TOKEN: ${{ secrets.SONAR_TOKEN }}
+        run: '"$HOME/.dotnet/tools/dotnet-sonarscanner" end /d:sonar.token="$SONAR_TOKEN"'

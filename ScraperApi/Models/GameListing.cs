@@ -31,5 +31,6 @@ public sealed class GameListing
     public string SourceUrl { get; set; } = string.Empty;
 
     // Timestamp indicating when the item was scraped.
+    // ReSharper disable once UnusedAutoPropertyAccessor.Global
     public DateTime ScrapedAt { get; set; }
 }
