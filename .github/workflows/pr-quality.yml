@@ -114,57 +114,9 @@ jobs:
     name: SonarCloud analysis
     needs: quality
     if: ${{ needs.quality.outputs.backend == 'true' || needs.quality.outputs.frontend == 'true' }}
-    runs-on: ubuntu-latest
-    steps:
-      - name: Checkout
-        uses: actions/checkout@v4
-        with:
-          fetch-depth: 0
-
-      - name: Set up .NET
-        uses: actions/setup-dotnet@v4
-        with:
-          dotnet-version: 10.0.x
-
-      - name: Set up Java
-        uses: actions/setup-java@v4
-        with:
-          distribution: temurin
-          java-version: 21
-
-      - name: Install SonarScanner for .NET
-        run: dotnet tool install --global dotnet-sonarscanner
-
-      - name: Begin SonarCloud analysis
-        env:
-          SONAR_TOKEN: ${{ secrets.SONAR_TOKEN }}
-          SONAR_ORGANIZATION: ${{ vars.SONAR_ORGANIZATION }}
-          SONAR_PROJECT_KEY: ${{ vars.SONAR_PROJECT_KEY }}
-        run: |
-          set -euo pipefail
-          test -n "$SONAR_TOKEN" || { echo "SONAR_TOKEN secret is required." >&2; exit 1; }
-          test -n "$SONAR_ORGANIZATION" || { echo "Set the SONAR_ORGANIZATION repository variable." >&2; exit 1; }
-          test -n "$SONAR_PROJECT_KEY" || { echo "Set the SONAR_PROJECT_KEY repository variable." >&2; exit 1; }
-          dotnet new sln --name ScraperChecks --format sln --force
-          dotnet sln ScraperChecks.sln add \
-            ScraperApi/ScraperApi.csproj \
-            ScraperApi.Tests/ScraperApi.Tests.csproj
-          "$HOME/.dotnet/tools/dotnet-sonarscanner" begin \
-            /k:"$SONAR_PROJECT_KEY" \
-            /o:"$SONAR_ORGANIZATION" \
-            /d:sonar.token="$SONAR_TOKEN" \
-            /d:sonar.host.url="https://sonarcloud.io" \
-            /d:sonar.scanner.scanAll=true
-
-      - name: Build solution for SonarCloud analysis
-        run: |
-          dotnet restore ScraperChecks.sln
-          dotnet build ScraperChecks.sln --configuration Release --no-restore
-
-      - name: Complete SonarCloud analysis
-        env:
-          SONAR_TOKEN: ${{ secrets.SONAR_TOKEN }}
-        run: '"$HOME/.dotnet/tools/dotnet-sonarscanner" end /d:sonar.token="$SONAR_TOKEN"'
+    uses: ./.github/workflows/sonarqube.yml
+    secrets:
+      SONAR_TOKEN: ${{ secrets.SONAR_TOKEN }}
 
   gate:
     name: PR checks

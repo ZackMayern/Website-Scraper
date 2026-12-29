@@ -1,10 +1,11 @@
 using System.Globalization;
 using HtmlAgilityPack;
+using ScraperApi.Interfaces;
 using ScraperApi.Models;
 
 namespace ScraperApi.Services;
 
-public sealed class ScraperService(HttpClient httpClient, ILogger<ScraperService> logger)
+public sealed class ScraperService(HttpClient httpClient, ILogger<ScraperService> logger) : IScraperService
 {
     // Scrape product pages from the sandbox site and parse them using the expected locale.
     private static readonly Uri ProductsBaseUri = new("https://sandbox.oxylabs.io");
@@ -35,6 +36,13 @@ public sealed class ScraperService(HttpClient httpClient, ILogger<ScraperService
         }
 
         // Parse each card independently so one malformed item does not stop the page scrape.
+        TryParseCards(page, cards, listings, scrapedAt);
+
+        return listings;
+    }
+
+    private void TryParseCards(int page, HtmlNodeCollection cards, List<GameListing> listings, DateTime scrapedAt)
+    {
         foreach (var card in cards)
         {
             try
@@ -46,8 +54,6 @@ public sealed class ScraperService(HttpClient httpClient, ILogger<ScraperService
                 logger.LogWarning(exception, "Skipping malformed game card on page {Page}.", page);
             }
         }
-
-        return listings;
     }
 
     // Translate a single HTML product card into the domain model.

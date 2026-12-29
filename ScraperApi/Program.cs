@@ -1,4 +1,5 @@
 using MongoDB.Driver;
+using ScraperApi.Interfaces;
 using ScraperApi.Repositories;
 using ScraperApi.Services;
 
@@ -13,7 +14,7 @@ var mongoConnectionString = builder.Configuration.GetConnectionString("MongoDb")
 builder.Services.AddControllers();
 builder.Services.AddEndpointsApiExplorer();
 builder.Services.AddSwaggerGen();
-builder.Services.AddHttpClient<ScraperService>();
+builder.Services.AddHttpClient<IScraperService, ScraperService>();
 if (builder.Environment.IsDevelopment())
 {
     builder.Services.AddCors(options => options.AddPolicy("FrontendDevelopment", policy =>
@@ -48,4 +49,4 @@ app.MapGet("/health", () => new
     utcTime = DateTime.UtcNow
 });
 
-app.Run();
+await app.RunAsync();

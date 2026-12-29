@@ -1,29 +1,12 @@
 using MongoDB.Driver;
+using ScraperApi.Interfaces;
 using ScraperApi.Models;
 
 namespace ScraperApi.Repositories;
 
-public interface IGameRepository
+public sealed class GameRepository(IMongoDatabase database) : IGameRepository
 {
-    Task EnsureIndexesAsync(CancellationToken cancellationToken = default);
-    Task UpsertAsync(GameListing listing);
-    Task<(IReadOnlyList<GameListing> Items, long Total)> GetPagedAsync(
-        int page,
-        int pageSize,
-        string? genre,
-        decimal? maxPrice);
-    Task<GameListing?> GetBySourceIdAsync(int sourceId);
-}
-
-public sealed class GameRepository : IGameRepository
-{
-    private readonly IMongoCollection<GameListing> _games;
-
-    public GameRepository(IMongoDatabase database)
-    {
-        // Bind the repository to the games collection in the scraper database.
-        _games = database.GetCollection<GameListing>("games");
-    }
+    private readonly IMongoCollection<GameListing> _games = (database ?? throw new ArgumentNullException(nameof(database))).GetCollection<GameListing>("games");
 
     // Ensure the source ID stays unique so each scraped game maps to one record.
     public Task EnsureIndexesAsync(CancellationToken cancellationToken = default)
