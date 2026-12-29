@@ -49,4 +49,4 @@ app.MapGet("/health", () => new
     utcTime = DateTime.UtcNow
 });
 
-app.Run();
+await app.RunAsync();
