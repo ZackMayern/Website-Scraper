@@ -299,6 +299,7 @@ jobs:
           done
           [[ "${deploy_status:-}" == live ]] || { echo "Backend deployment did not become live within 5 minutes." >&2; exit 1; }
 
+          deadline=$((SECONDS + 300))
           while (( SECONDS < deadline )); do
             remaining=$((deadline - SECONDS))
             timeout=$((remaining < 10 ? remaining : 10))
