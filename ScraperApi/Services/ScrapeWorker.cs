@@ -1,4 +1,4 @@
-using ScraperApi.Repositories;
+using ScraperApi.Interfaces;
 
 namespace ScraperApi.Services;
 
@@ -29,7 +29,7 @@ public sealed class ScrapeWorker(
     {
         // Create a dependency scope so scoped services are resolved correctly inside the background worker.
         await using var scope = scopeFactory.CreateAsyncScope();
-        var scraperService = scope.ServiceProvider.GetRequiredService<ScraperService>();
+        var scraperService = scope.ServiceProvider.GetRequiredService<IScraperService>();
         var gameRepository = scope.ServiceProvider.GetRequiredService<IGameRepository>();
         var savedCount = 0;
 
@@ -52,22 +52,7 @@ public sealed class ScrapeWorker(
                 var listings = await scraperService.ScrapePageAsync(page);
 
                 // Upsert each listing so reruns update existing records instead of duplicating them.
-                foreach (var listing in listings)
-                {
-                    try
-                    {
-                        await gameRepository.UpsertAsync(listing);
-                        savedCount++;
-                    }
-                    catch (Exception exception)
-                    {
-                        logger.LogError(
-                            exception,
-                            "Failed to save game {SourceId} scraped from page {Page}.",
-                            listing.SourceId,
-                            page);
-                    }
-                }
+                savedCount = await TryUpsertAsync(gameRepository, savedCount, page, listings);
             }
             catch (Exception exception)
             {
@@ -83,5 +68,27 @@ public sealed class ScrapeWorker(
 
         // Record how many listings were successfully persisted during this run.
         logger.LogInformation("Scrape run completed with {SavedCount} listings saved.", savedCount);
+    }
+
+    private async Task<int> TryUpsertAsync(IGameRepository gameRepository, int savedCount, int page, List<Models.GameListing> listings)
+    {
+        foreach (var listing in listings)
+        {
+            try
+            {
+                await gameRepository.UpsertAsync(listing);
+                savedCount++;
+            }
+            catch (Exception exception)
+            {
+                logger.LogError(
+                    exception,
+                    "Failed to save game {SourceId} scraped from page {Page}.",
+                    listing.SourceId,
+                    page);
+            }
+        }
+
+        return savedCount;
     }
 }

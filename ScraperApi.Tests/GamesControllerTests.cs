@@ -1,8 +1,8 @@
 using Microsoft.AspNetCore.Mvc;
 using NSubstitute;
+using ScraperApi.Interfaces;
 using ScraperApi.Controllers;
 using ScraperApi.Models;
-using ScraperApi.Repositories;
 using Xunit;
 
 namespace ScraperApi.Tests;

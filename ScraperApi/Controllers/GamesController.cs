@@ -1,5 +1,5 @@
 using Microsoft.AspNetCore.Mvc;
-using ScraperApi.Repositories;
+using ScraperApi.Interfaces;
 
 namespace ScraperApi.Controllers;
 
