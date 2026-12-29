@@ -31,7 +31,7 @@ on:
 permissions: {}
 
 concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}
+  group: render-deploy
   cancel-in-progress: false
 
 env:
@@ -391,8 +391,8 @@ jobs:
             sleep_for=$((remaining < 10 ? remaining : 10))
             if (( sleep_for > 0 )); then sleep "$sleep_for"; fi
           done
-[[ "${deploy_status:-}" == live ]] || { echo "Frontend deployment did not become live within 5 minutes." >&2; exit 1; }
-deadline=$((SECONDS + 300))
+          [[ "${deploy_status:-}" == live ]] || { echo "Frontend deployment did not become live within 5 minutes." >&2; exit 1; }
+          deadline=$((SECONDS + 300))
 
           while (( SECONDS < deadline )); do
             remaining=$((deadline - SECONDS))
