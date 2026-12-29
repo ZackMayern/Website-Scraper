@@ -244,15 +244,61 @@ jobs:
           test -n "$RENDER_API_TOKEN" || { echo "RENDER_API_TOKEN is required." >&2; exit 1; }
           test -n "$RENDER_SERVICE_ID" || { echo "RENDER_SERVICE_ID_BACK is required." >&2; exit 1; }
           test -n "$MONGODB_CONNECTION_STRING" || { echo "MONGODB_CONNECTION_STRING is required." >&2; exit 1; }
-          jq -cn '{value: env.MONGODB_CONNECTION_STRING}' |
+          authorization="Authorization: Bearer"
+          authorization+=" $RENDER_API_TOKEN"
+          export ENV_KEY=ConnectionStrings__MongoDb ENV_VALUE="$MONGODB_CONNECTION_STRING"
+          env_url="https://api.render.com/v1/services/$RENDER_SERVICE_ID/env-vars"
+          variables='[]'
+          cursor=''
+          declare -A seen_cursors=()
+          while :; do
+            query=(--data-urlencode "limit=100")
+            if [[ -n "$cursor" ]]; then query+=(--data-urlencode "cursor=$cursor"); fi
+            page="$(curl -fsS --retry 3 --get \
+              -H "$authorization" \
+              "${query[@]}" "$env_url")"
+            jq -e 'type == "array" and all(.[];
+              (.envVar.key | type) == "string" and (.envVar.value | type) == "string" and
+              (.cursor | type) == "string" and .cursor != "")' <<< "$page" > /dev/null
+            count="$(jq 'length' <<< "$page")"
+            (( count > 0 )) || break
+            variables="$(printf '%s\n%s\n' "$variables" "$page" |
+              jq -sc '.[0] + (.[1] | map(.envVar | {key, value}))')"
+            cursor="$(jq -r '.[-1].cursor' <<< "$page")"
+            [[ ! ${seen_cursors[$cursor]+present} ]] || { echo "Repeated Render pagination cursor." >&2; exit 1; }
+            seen_cursors[$cursor]=1
+          done
+          printf '%s\n' "$variables" |
+            jq -c '[.[] | select(.key != env.ENV_KEY)] + [{key: env.ENV_KEY, value: env.ENV_VALUE}]' |
             curl -fsS --retry 3 -X PUT \
               -H "Authorization: Bearer $RENDER_API_TOKEN" \
               -H "Content-Type: application/json" \
               --data-binary @- -o /dev/null \
-              "https://api.render.com/v1/services/$RENDER_SERVICE_ID/env-vars/ConnectionStrings__MongoDb"
-          curl -fsS --retry 3 -X POST --get --data-urlencode "imgURL=$IMAGE:$TAG" "$HOOK"
+              "$env_url"
+          unset variables page ENV_VALUE
+          deploy_id="$(curl -fsS -X POST --get --data-urlencode "imgURL=$IMAGE:$TAG" "$HOOK" |
+            jq -er '.deploy.id | select(type == "string" and length > 0)')"
 
           deadline=$((SECONDS + 300))
+          while (( SECONDS < deadline )); do
+            remaining=$((deadline - SECONDS))
+            timeout=$((remaining < 10 ? remaining : 10))
+            deploy_status="$(curl -fsS --max-time "$timeout" \
+              -H "$authorization" \
+              "https://api.render.com/v1/services/$RENDER_SERVICE_ID/deploys/$deploy_id" |
+              jq -er '.status | select(type == "string")')"
+            case "$deploy_status" in
+              live) break ;;
+              created|queued|build_in_progress|update_in_progress|pre_deploy_in_progress) ;;
+              *) echo "Backend deployment ended with status $deploy_status." >&2; exit 1 ;;
+            esac
+            echo "Backend deployment status: $deploy_status; retrying."
+            remaining=$((deadline - SECONDS))
+            sleep_for=$((remaining < 10 ? remaining : 10))
+            if (( sleep_for > 0 )); then sleep "$sleep_for"; fi
+          done
+          [[ "${deploy_status:-}" == live ]] || { echo "Backend deployment did not become live within 5 minutes." >&2; exit 1; }
+
           while (( SECONDS < deadline )); do
             remaining=$((deadline - SECONDS))
             timeout=$((remaining < 10 ? remaining : 10))
@@ -291,15 +337,61 @@ jobs:
           test -n "$RENDER_API_TOKEN" || { echo "RENDER_API_TOKEN is required." >&2; exit 1; }
           test -n "$RENDER_SERVICE_ID" || { echo "RENDER_SERVICE_ID_FRONT is required." >&2; exit 1; }
           test -n "$API_UPSTREAM" || { echo "API_UPSTREAM is required." >&2; exit 1; }
-          jq -cn '{value: env.API_UPSTREAM}' |
+          authorization="Authorization: Bearer"
+          authorization+=" $RENDER_API_TOKEN"
+          export ENV_KEY=API_UPSTREAM ENV_VALUE="$API_UPSTREAM"
+          env_url="https://api.render.com/v1/services/$RENDER_SERVICE_ID/env-vars"
+          variables='[]'
+          cursor=''
+          declare -A seen_cursors=()
+          while :; do
+            query=(--data-urlencode "limit=100")
+            if [[ -n "$cursor" ]]; then query+=(--data-urlencode "cursor=$cursor"); fi
+            page="$(curl -fsS --retry 3 --get \
+              -H "$authorization" \
+              "${query[@]}" "$env_url")"
+            jq -e 'type == "array" and all(.[];
+              (.envVar.key | type) == "string" and (.envVar.value | type) == "string" and
+              (.cursor | type) == "string" and .cursor != "")' <<< "$page" > /dev/null
+            count="$(jq 'length' <<< "$page")"
+            (( count > 0 )) || break
+            variables="$(printf '%s\n%s\n' "$variables" "$page" |
+              jq -sc '.[0] + (.[1] | map(.envVar | {key, value}))')"
+            cursor="$(jq -r '.[-1].cursor' <<< "$page")"
+            [[ ! ${seen_cursors[$cursor]+present} ]] || { echo "Repeated Render pagination cursor." >&2; exit 1; }
+            seen_cursors[$cursor]=1
+          done
+          printf '%s\n' "$variables" |
+            jq -c '[.[] | select(.key != env.ENV_KEY)] + [{key: env.ENV_KEY, value: env.ENV_VALUE}]' |
             curl -fsS --retry 3 -X PUT \
               -H "Authorization: Bearer $RENDER_API_TOKEN" \
               -H "Content-Type: application/json" \
               --data-binary @- -o /dev/null \
-              "https://api.render.com/v1/services/$RENDER_SERVICE_ID/env-vars/API_UPSTREAM"
-          curl -fsS --retry 3 -X POST --get --data-urlencode "imgURL=$IMAGE:$TAG" "$HOOK"
+              "$env_url"
+          unset variables page ENV_VALUE
+          deploy_id="$(curl -fsS -X POST --get --data-urlencode "imgURL=$IMAGE:$TAG" "$HOOK" |
+            jq -er '.deploy.id | select(type == "string" and length > 0)')"
 
           deadline=$((SECONDS + 300))
+          while (( SECONDS < deadline )); do
+            remaining=$((deadline - SECONDS))
+            timeout=$((remaining < 10 ? remaining : 10))
+            deploy_status="$(curl -fsS --max-time "$timeout" \
+              -H "$authorization" \
+              "https://api.render.com/v1/services/$RENDER_SERVICE_ID/deploys/$deploy_id" |
+              jq -er '.status | select(type == "string")')"
+            case "$deploy_status" in
+              live) break ;;
+              created|queued|build_in_progress|update_in_progress|pre_deploy_in_progress) ;;
+              *) echo "Frontend deployment ended with status $deploy_status." >&2; exit 1 ;;
+            esac
+            echo "Frontend deployment status: $deploy_status; retrying."
+            remaining=$((deadline - SECONDS))
+            sleep_for=$((remaining < 10 ? remaining : 10))
+            if (( sleep_for > 0 )); then sleep "$sleep_for"; fi
+          done
+          [[ "${deploy_status:-}" == live ]] || { echo "Frontend deployment did not become live within 5 minutes." >&2; exit 1; }
+
           while (( SECONDS < deadline )); do
             remaining=$((deadline - SECONDS))
             timeout=$((remaining < 10 ? remaining : 10))
